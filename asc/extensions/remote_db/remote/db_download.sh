@@ -4,7 +4,7 @@
 # Download DB dump(s) from remote.
 #
 # @see asc/extensions/remote_db/remote/db_dump.sh
-# @see data/asc/cache/entities/remote_instance/${p_remote_id}.sh
+# @see data/instance/remote/${p_remote_id}.sh
 # @see f_remote_instances_setup() in asc/extensions/remote/remote.inc.sh
 #
 # @param 1 [optional] String : remote host ID.
@@ -21,9 +21,9 @@
 #   asc/extensions/remote_db/remote/db_download.sh 'prod'
 #
 #   # Fetch a specific remote DB dump file :
-#   make remote-db-download 'prod_api' 'api' data/db-dumps/local/api/2024-08-07.15-34-23_api_foobar.localhost.sql.gz
+#   make remote-db-download 'prod_api' 'api' data/db/dumps/local/api/2024-08-07.15-34-23_api_foobar.localhost.sql.gz
 #   # Or :
-#   asc/extensions/remote_db/remote/db_download.sh 'prod_api' 'api' data/db-dumps/local/api/2024-08-07.15-34-23_api_foobar.localhost.sql.gz
+#   asc/extensions/remote_db/remote/db_download.sh 'prod_api' 'api' data/db/dumps/local/api/2024-08-07.15-34-23_api_foobar.localhost.sql.gz
 #
 
 . asc/bootstrap.sh
@@ -42,7 +42,7 @@ echo "Downloading DB dumps from remote instance '$remote_id' ..."
 
 declare -A dumps_dict
 
-f_remote_db_prepare_downloads "$remote_id" "$db_id" "$remote_file"
+f_remote_db_prepare_downloads "$remote_id" "$db_id" "$remote_file" || exit $?
 
 db_id=''
 db_ids_arr=()
@@ -80,7 +80,7 @@ for db_id in "${db_ids_arr[@]}"; do
 
   f_remote_download "$remote_id" \
     "${dumps_dict[${db_id}.remote_dump_file_path]}" \
-    "${dumps_dict[${db_id}.local_dump_dir]}/"
+    "${dumps_dict[${db_id}.local_dump_dir]}/" || exit $?
 
   if [[ ! -f "${dumps_dict[${db_id}.local_dump_file_path]}" ]]; then
     echo >&2

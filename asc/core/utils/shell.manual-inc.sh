@@ -11,6 +11,58 @@
 #
 
 ##
+# ASC "exceptions" handling. Exits immediately.
+#
+# Mutable scoped env vars :
+#
+# @var ARGS : String : all arguments passed (as string).
+#   Defaults to "$@".
+#
+# @var LV : String : log level.
+#   Defaults to 'error'.
+#
+# @var CODE : Integer : exit code.
+#   Defaults to 1.
+#
+# @var HANDLER : String : arbitrary hook variant variable to differenciate how
+#   to record (or not) the "exception".
+#   Defaults to 'echo'.
+#
+# @var VARIANTS : String : space-separated hooks variants' variable names.
+#   Defaults to 'LV HANDLER HOST_TYPE'.
+#
+# The 'throw' action triggers a 'pre'-prefixed hook before triggering the
+# normal (unprefixed) hook. Same after ('post'-prefixed hook).
+#
+# To list all the possible paths that can be used among which existing files_arr
+# will be sourced when the hook is triggered, run (in this order) :
+# $ make hook-debug s:instance p:pre a:throw v:LV HANDLER HOST_TYPE
+# $ make hook-debug s:instance a:throw v:LV HANDLER HOST_TYPE
+# $ make hook-debug s:instance p:post a:throw v:LV HANDLER HOST_TYPE
+#
+# @see asc/instance/throw.sh
+#
+# @example
+#   # Defaults to : echo "Hello world" >&2 ; exit 1
+#   # @see asc/instance/throw.echo.hook.sh
+#   throw "Hello world"
+#
+throw() {
+  export ARGS="$@"
+
+  export LV="${LV:-error}"
+  export CODE=${CODE:-1}
+  export HANDLER="${HANDLER:-echo}"
+  export VARIANTS="${VARIANTS:-LV HANDLER HOST_TYPE}"
+
+  hook -s 'instance' -p 'pre' -a 'throw' -v "$VARIANTS"
+  hook -s 'instance' -a 'throw' -v "$VARIANTS"
+  hook -s 'instance' -p 'post' -a 'throw' -v "$VARIANTS"
+
+  exit $CODE
+}
+
+##
 # Gets current user name even if sudoing.
 #
 # See https://stackoverflow.com/questions/1629605/getting-user-inside-shell-script-when-running-with-sudo

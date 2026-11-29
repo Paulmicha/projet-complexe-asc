@@ -60,6 +60,14 @@ Another vendor: `scripts/asc/contrib/$vendor/`. One project:
 `scripts/asc/extend/`. Rank is `f_hook_ms_measure` in
 `asc/core/hook.manual-inc.sh`.
 
+When an abstract namespace delegates to a tool or backend, trace each public
+action through dispatch and classify its implementation by owner. Keep
+backend-specific commands, data formats, dependencies, and lifecycle logic in
+that backend extension; the generic action exposes the contract and dispatches
+its hook. Verify an alternate backend can be selected without loading or
+invoking the first backend, and check the no-implementation behavior. Do not
+move a tool-specific function into the abstract namespace for convenience.
+
 Before proposing selection logic or a core hook extension, check whether existing
 `hook_ms` variants already express the needed distinction. Pass variant variable
 names to `-v` and preserve normal unqualified fallback, combinations, ranking,
@@ -72,8 +80,8 @@ a change to core.
 1. Read the relevant concepts, scope, and naming conventions in `README.md`,
    plus `.editorconfig` for the files being changed.
 2. Read the anti-pattern catalog before choosing a shape. The maintained
-   catalog is `data/entities/anti-pattern/` in the ASC tree being edited.
-   When that directory is absent, read `$reg_val/data/entities/anti-pattern/`
+   catalog is `docs/anti-patterns/` in the ASC tree being edited.
+   When that directory is absent, read `$reg_val/docs/anti-patterns/`
    after `f_host_registry_get asc_mother_repo_path`. When `$reg_val` is empty,
    use `$HOME/Documents/asc` if that tree contains `asc/bootstrap.sh`.
    Records that exist in the tree being edited still apply. Read each record
@@ -131,8 +139,6 @@ applicable record read. Which new functions can be replaced by direct
 expressions without losing substantial behavior? Remove those before delivery.
 Correct other violations introduced by this work, check that no template
 placeholders remain, and run checks appropriate to the change.
-Do not describe a stub checker as verification. `asc/extensions/checker/stage/inspect.sh`
-does not enforce these records while it is still a TODO.
 A syntax check of this skill is not evidence the function rule holds. After a
 change to this guidance, replay a small representative shell task in a fresh
 agent session and read the functions it created.

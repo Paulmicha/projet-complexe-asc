@@ -9,6 +9,11 @@
 # The default hardcoded Make entry points can be called before the local
 # instance is initialized and the generated cache file does not exist yet.
 #
+# The preferred `make ds` carrier is ASC_DS_EXPR via asc/make/ds.make.sh
+# (expression is not a Make goal); that path does not use this wrapper.
+# Entry points here keep the historical eval + single-quote rewrite used with
+# the "'spaced arg'" Make convention.
+#
 # @see asc/make/default.mk
 # @see data/asc/pivots.mk
 # @see data/asc/cache/pivots.sh
@@ -95,6 +100,7 @@ rest_of_args="$@"
 # args=()
 
 escaped_args=''
+args_arr=()
 
 while [ $# -gt 0 ]; do
   arg="$1"
@@ -103,8 +109,6 @@ while [ $# -gt 0 ]; do
   # echo
   # echo "processing arg :"
   # echo "  $arg"
-
-  # args+=("$arg")
 
   # First, make sure the rest of the args won't accidentally trigger another
   # entry point.
@@ -127,10 +131,8 @@ while [ $# -gt 0 ]; do
   # @see asc/escape.sh
   # @see asc/make/make.inc.sh
   f_make_unescape "$arg" 'arg'
-
-  # Any value which must be quoted is rewritten with single quotes.
+  args_arr+=("$arg")
   f_str_escape_single_quotes "$arg"
-
   escaped_args+="$escaped_arg "
 
   shift
@@ -139,8 +141,7 @@ done
 # Debug.
 # echo
 # echo "  array args :"
-# echo "    ${!args[@]}"
-# echo "    ${args[@]}"
+# echo "    ${args_arr[@]}"
 # echo
 # echo "escaped args :"
 # echo "  $escaped_args"
@@ -153,6 +154,7 @@ case "$p_real_script" in
   */test/single_case.make.sh)
     eval "$p_real_script $(printf '%q' "$invoked_make_target") $escaped_args"
     ;;
+
   *)
     eval "$p_real_script $escaped_args"
     ;;
