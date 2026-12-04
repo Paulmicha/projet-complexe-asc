@@ -12,6 +12,30 @@ convenient neighboring implementation for reading these sources.
 All paths below are relative to the project root containing `asc/bootstrap.sh`,
 not to this skill directory. Run ASC commands from that project root.
 
+## Source of truth
+
+- `README.md` **is the most authoritative source of truth describing how things should be, and how they should work**. This is true in the ASC upstream ("mother") repo **and** in other projects using ASC.
+- `README.asc.md` is the copy of the main `README.md` from ASC upstream ("mother") repo meant to travel to every ASC project instances (projects using ASC). It will be copied *as is* in each project's "dev stack" repo.
+
+## Naming and upstream changes
+
+For a new scoped name, choose the subject at the useful level of specificity:
+prefer `a11y-test` to `test-a11y` and `a11y-review` to `review-a11y`.
+Apply the same reasoning to broad terms such as `sync`, `gap`, `goal`, and
+`issue`, while retaining ASC's `$subject-$action` / `$subject-$object-$action` grammar.
+Existing names such as `test-core` need not be renamed solely for this
+preference. See
+`docs/anti-patterns/asc/abstract_subject_names.md`.
+
+In a project instance, prefer a supported local override for a project-specific
+change to an upstream-synced file; make a reusable upstream change in the
+mother when that is the task. Inspect the selected caller and current resolver
+before choosing a counterpart: `hook` and autoload / `hook_ms` do not all
+necessarily use the same root. An override is a replacement, not an additional
+lookup candidate. Verify the selected behavior and upgrade persistence. See
+`docs/anti-patterns/general/upstream_synced_edits.md` and the instance's
+`scripts/asc/override/README.md` when available.
+
 ## Shell files
 
 README holds bootstrap, Bash 4, `$PROJECT_DOCROOT`, the naming prefixes
@@ -32,6 +56,34 @@ Prefer direct variable expansions, local path assignments, and simple shell
 conditions over helper functions. Multiple callers alone do not justify
 extraction. A new helper must encapsulate substantial behavior beyond naming
 the expression it replaces. That is `shell_function_existence.md`.
+
+### Conditions and errors
+
+Use a short-circuit guard for a single simple condition or command and one
+resulting action: `[[ condition ]] && action` when true triggers the action,
+or `command || action` when failure triggers it. For fatal errors in a fully
+bootstrapped ASC context, the usual action is `throw` with a diagnostic naming
+the failed operation and relevant context. Break a long diagnostic onto the
+next line with `\`. Use `[[ ... ]]` (or another actual test command) for file
+and value predicates; a bare `-f` is not a Bash test.
+
+Use `if` / `elif` / `else` for multiple branches, multiple actions, or when
+the control flow or status is clearer that way. `a && b || c` also runs `c`
+when `b` fails; do not use it as an if/else substitute. A false `[[ ... ]] &&`
+guard returns nonzero: do not accidentally make it a function's final status
+or change behavior under `set -e`. Consider pipelines, subshells, traps, and
+the caller's status handling before rewriting. Calling a shell function as the
+left side of `||` can suppress `errexit` inside that function, so inspect its
+body and test its failures before putting it in that position.
+
+`throw` calls instance hooks and exits the current shell; it defaults to code 1
+and the default echo hook writes to stderr. Its `CODE`, `HANDLER`, `LV`, and
+`VARIANTS` settings can change behavior. Use it only where that exit, hooks,
+and status are appropriate and available. Preserve documented or consumed exit
+codes, recoverable returns, cleanup, diagnostics, and required postconditions.
+Before bootstrap or in standalone scripts, use an available context-appropriate
+error path instead of assuming `throw` exists. Capture a command's status
+directly when needed; do not check a stale `$?` after another command.
 
 The extension ignore file is the project-root `.asc_extensions_ignore` and the
 variants listed in `f_asc_extensions_ignore_filepath`.
@@ -145,6 +197,19 @@ agent session and read the functions it created.
 Support runtime claims with `make test-core`, a file under `asc/test/`, or the
 action under test, actually executed, and report its result. Static inspection
 or syntax checks alone do not prove runtime behavior. Unrun stays unverified.
+
+When adding shared filesystem paths, follow
+[path naming for docs/ and data/](../../../docs/specs/asc/documentation.md#path-naming-for-docs-and-data):
+plural document categories under `docs/`; singular subject pivots under
+`data/`; role-based names deeper in. Do not rename existing producer paths for
+spelling alone.
+
+When editing test-archive writers or readers under `asc/test/`, follow the
+distributed [test archive specification](../../../docs/specs/asc/test-archive.md).
+Until the proposed layout ships, preserve the observed flat
+`data/test/result/$batch_slug/` behavior unless the task explicitly implements
+the cutover. Browser summaries under `data/test/result/$kind/…` are a separate
+layout. Do not link installed skills to mother-only `docs/plans/` paths.
 
 Briefly report the templates/records used, validation performed, and unresolved
 departures. Reading guidance once does not replace this final comparison. Apply

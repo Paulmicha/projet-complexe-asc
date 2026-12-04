@@ -26,6 +26,8 @@
 # 1. Mandatory ASC "core" globals.
 global PROJECT_DOCROOT "[default]='$PWD' [help]='Absolute path to project instance. All scripts using ASC *must* be run from this dir. No trailing slash.'"
 
+global DNA "[default]='instance' [help]='A string that is used to distinguish ASC project instances - e.g. between ’instance’ (generic default pivot) and ’mother’ (when working on ASC upstream core files locally). Wether it accepts DSL syntax is still debated.'"
+
 global STACK_VERSION "[default]=v1 [help]='A string that is used for example when we upgrade one or more services (or the whole stack_arr). See asc/extensions/compose/stack/switch.sh'"
 
 global INSTANCE_TYPE "[default]=dev [help]='E.g. dev, stage, prod... It is used as the default variant for hook calls that do not pass any in args.'"
@@ -120,7 +122,7 @@ global ASC_APPS "[default]='site' [help]='ASC apps allow for example to provide 
 global ASC_HOST_SHELL_ALIASES "[default]='ds gu gmp gacp ssk' [help]='Space-separated opt-in list of host-level global shell aliases (mapped to given ASC entry points).'"
 
 # Space-separated project-relative paths that fix-perms must keep executable.
-# Core seeds asc/dsl.sh (make ds). Extensions append custom scripts the same way.
+# Core seeds asc/dsl.sh (make dsl). Extensions append custom scripts the same way.
 # @see asc/instance/fs_perms_set.hook.sh
 # @see f_instance_set_permissions() in asc/instance/instance.inc.sh
 global EXECUTABLE_FILES "[append]='asc/dsl.sh'"
@@ -132,5 +134,5 @@ global ASC_GIT_HOOKS_WIRED "[default]='' [help]='Space-separated git hooks to wr
 # TODO see if we want that always wired in by default.
 # Currently ASC core uses it to automatically rebuild the table of contents in
 # the main README.md
-# @see asc/git/pre-commit.hook.sh
+# @see asc/git/pre-commit.git-hook.sh
 global ASC_GIT_HOOKS_WIRED "[append]='pre-commit'"

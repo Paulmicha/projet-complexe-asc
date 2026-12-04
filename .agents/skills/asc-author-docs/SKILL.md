@@ -13,9 +13,46 @@ verify paths before describing them as existing implementations.
 
 For ASC project documentation conventions, read and follow the local
 [documentation specification](../../../docs/specs/asc/documentation.md).
-It defines document homes, lifecycle status, and authority across ASC projects;
-apply it without assuming that an instance has already migrated its existing
-files. If the specification is unavailable, report that limitation.
+It defines document homes, lifecycle status, path naming for `docs/` and
+`data/`, and authority across ASC projects; apply it without assuming that an
+instance has already migrated its existing files. If the specification is
+unavailable, report that limitation.
+
+Prefer plural collection names under `docs/` and singular subject pivots under
+`data/` for **new** shared paths. Within a data pivot, name segments for their
+role. Do not rename an existing path only for singular/plural consistency.
+See [path naming](../../../docs/specs/asc/documentation.md#path-naming-for-docs-and-data).
+
+When describing test archives, follow the distributed
+[test archive specification](../../../docs/specs/asc/test-archive.md)
+(observed vs proposed under `data/test/result|frozen/`). Do not treat the
+workflow table’s older `$scope/$test_filename.md` sketch as the batch writer’s
+layout. Do not link installed guidance to mother-only `docs/plans/` paths.
+
+## Names and upstream-synced documents
+
+For new scoped names, prefer a specific subject over a broad category: for
+example, `a11y-test` rather than `test-a11y`, and `a11y-review` rather than
+`review-a11y`. Apply the same reasoning to broad terms such as `how-to`,
+ `tutorial`, `review`, `sync`, `gap`, `goal`, `issue`, `recap`, `report`, `scan`,
+`anti-pattern`, etc. Preserve the `$subject-$action` / `$subject-$object-$action`
+grammar and established names; do not rename them solely for this preference.
+
+For instance-specific changes to upstream-synced documents, prefer a separate
+local counterpart rather than editing a file that an upgrade replaces. The
+README illustrates `scripts/asc/override/docs/`, but verify the current
+installer and reader before treating that path as an automatic override: this
+ASC source tree's installer does not reapply documentation counterparts, and
+an upgrade uses the selected upstream tree's installer, which may differ.
+Preserve local guidance in an instance-owned location and make its use explicit
+when no supported mechanism exists. See
+`docs/anti-patterns/general/upstream_synced_edits.md`. Reusable upstream
+changes belong in the mother when authorized.
+
+## Source of truth
+
+- `README.md` is written by a human (agent edits are wrapped in `<proposal...>`tags, see "README proposals" below), and **it is the most authoritative source of truth describing how things should be, and how they should work**. This is true in the ASC upstream ("mother") repo **and** in other projects using ASC.
+- `README.asc.md` is the copy of the main `README.md` from ASC upstream ("mother") repo meant to travel to every ASC project instances (projects using ASC). It will be copied *as is* in each project's "dev stack" repo.
 
 ## README proposals
 

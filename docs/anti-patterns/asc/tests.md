@@ -3,6 +3,11 @@ description: Tests must follow the expected filesystem structure and handle exit
 globs: '*.sh'
 ---
 
+The `test/...` examples below illustrate the existing test harness layout and
+exit-code forwarding; they do not prescribe a broad `test` subject for every
+new domain-specific entry point. See `abstract_subject_names.md` when choosing
+a new scoped name.
+
 # Anti-pattern example (don't)
 
 ## Non-standard test scripts and paths
@@ -73,6 +78,14 @@ Any extension, including ASC core's, declares tests like for example `scripts/as
 #
 
 . asc/bootstrap.sh
+
+ASC_TEST_SCOPE='test/foobar'
+# Default only when unset. Explicit empty must not become local
+# (archive init rejects empty SUT; see docs/specs/asc/test-archive.md).
+if ! [[ -v ASC_TEST_SUT ]]; then
+  ASC_TEST_SUT='local'
+fi
+export ASC_TEST_SCOPE ASC_TEST_SUT
 
 f_test_batch_exec 'scripts/asc/extend/test/foobar' || exit $?
 ```

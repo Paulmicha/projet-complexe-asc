@@ -13,6 +13,11 @@ explanation). Directory names such as `docs/tutorials/` and `docs/howtos/`
 are optional. Use the document homes below for shared ASC conventions.
 See the [README's documentation guidance](../../../README.md#agnostic-namespaces).
 
+Use the [README.asc.md](../../../README.asc.md) portable recap as general ASC
+guidance, especially its
+[Documentation](../../../README.asc.md#documentation) and
+[File structure](../../../README.asc.md#file-structure) sections.
+
 ## Document homes
 
 | Path | Purpose |
@@ -37,6 +42,31 @@ Dated records use the year and month directories and day-prefixed filename
 shown above. Living specs and guides use stable subject names; subject
 subdirectories can be added as they grow. Keep a document's path stable through
 status changes so links and references continue to work.
+
+## Path naming for `docs/` and `data/`
+
+Guide **new shared paths** by what the name represents. Do not apply a blanket
+singular-versus-plural rule at every depth, and do not rename an existing path
+only for spelling consistency: producers, readers, ignore rules, and retained
+evidence may depend on the current name.
+
+| Area | Prefer | Examples |
+|---|---|---|
+| Document categories under `docs/` | Plural collection names | `docs/plans/`, `docs/specs/`, `docs/ideas/`, `docs/anti-patterns/` |
+| Top-level pivots under `data/` | Singular ASC subject (or namespace) names | `data/test/`, `data/doc/`, `data/host/`, `data/log/`, `data/thread/` |
+| Deeper segments under a `data/` pivot | Names that fit their role | Singular category such as `data/test/result/`; plural collection such as `data/doc/fonts/` |
+
+Tracked top-level directories largely follow that split (plural under `docs/`,
+singular under `data/`). Generated trees are often Git-ignored, so the
+checkout can still hold a producer on a plural path such as `data/threads/`
+while the intended singular pivot is `data/thread/`. Wrapper logs use the
+singular pivot `data/log/`. Label intended versus observed when they differ;
+migrating a producer is a separate, justified change.
+
+This guideline supports keeping the singular pivot `data/test/result/` (and
+`data/test/frozen/`) while making instance and batch segments explicit. It does
+not by itself settle segment order or require individual Markdown result files.
+See the [test archive specification](test-archive.md).
 
 ## Status and authority
 
@@ -76,7 +106,13 @@ supporting files may live in `data/`. For data associated with an ASC action,
 the README prefers paths following the action's scope. Its workflow table
 sketches possible layouts for reviews, issues, and other sidecars. Consult the
 actual producer and the instance's ignore rules before relying on a particular
-path or tracking policy.
+path or tracking policy. The batch writer currently archives under singular
+`data/test/result|frozen/$sut/$scope/$batch/` (SUT-qualified). The
+[test archive specification](test-archive.md) documents that layout and its
+limits; do not assume the workflow table’s `$test_filename.md` sketch is what
+the writer writes. See also [path naming](#path-naming-for-docs-and-data).
+Shared guidance installed into instances must not depend on mother-only
+`docs/plans/` links.
 
 ## Adoption and existing material
 
@@ -88,5 +124,5 @@ other instances or implement all categories. Its retained
 [legacy index](../../../CHANGELOG.md) preserves historical context.
 
 The mother uses `docs/plans/` for dated work records. The next-steps
-scanner's legacy default and related workflow are addressed by
-the separate [gates and next-steps idea](../../ideas/2026/11/10-gates-and-next-steps.md).
+scanner defaults to that directory; its longer-term workflow is addressed by
+the [gates and next-steps idea](../../ideas/2026/11/10-gates-and-next-steps.md).

@@ -73,11 +73,11 @@ test_asc_primitives_cache_stamp_match_skips_extend() {
   local after
 
   f_asc_primitives_cache_ensure
-  touch -d '2 seconds ago' data/asc/cache/core/active.sh
-  before=$(stat -c '%Y' data/asc/cache/core/active.sh)
+  touch -d '2 seconds ago' data/asc/active.sh
+  before=$(stat -c '%Y' data/asc/active.sh)
 
   f_asc_primitives_cache_ensure
-  after=$(stat -c '%Y' data/asc/cache/core/active.sh)
+  after=$(stat -c '%Y' data/asc/active.sh)
 
   assertEquals 'warm stamp must not rewrite core/active.sh' "$before" "$after"
 }
@@ -92,12 +92,12 @@ test_asc_primitives_cache_ignore_touch_rebuilds_and_wipes_hooks() {
   f_asc_primitives_cache_ensure
   mkdir -p data/asc/cache/hook
   echo 'dummy' > data/asc/cache/hook/nftascstmpwipe.sh
-  touch -d '2 seconds ago' data/asc/cache/core/active.sh
-  before=$(stat -c '%Y' data/asc/cache/core/active.sh)
+  touch -d '2 seconds ago' data/asc/active.sh
+  before=$(stat -c '%Y' data/asc/active.sh)
 
   touch .asc_extensions_ignore
   f_asc_primitives_cache_ensure
-  after=$(stat -c '%Y' data/asc/cache/core/active.sh)
+  after=$(stat -c '%Y' data/asc/active.sh)
 
   assertTrue 'ignore touch must rewrite core/active.sh' "[ '$after' -gt '$before' ]"
   assertFalse 'stamp mismatch must wipe cache/hook lookup files' '[ -f data/asc/cache/hook/nftascstmpwipe.sh ]'
@@ -114,12 +114,56 @@ test_asc_cache_clear_keeps_globals_and_rebuilds_core() {
 
   assertTrue 'cc must keep global.vars.sh' '[ -f data/asc/globals.sh ]'
   assertTrue 'cc must keep pivots.mk' '[ -f data/asc/pivots.mk ]'
+  assertTrue 'cc must keep data/asc/active.sh (outside cache)' '[ -f data/asc/active.sh ]'
   assertFalse 'cc must remove data/asc/cache' '[ -e data/asc/cache ]'
 
   f_asc_primitives_cache_ensure
 
-  assertTrue 'next ensure writes core/active.sh' '[ -f data/asc/cache/core/active.sh ]'
+  assertTrue 'next ensure writes core/active.sh' '[ -f data/asc/active.sh ]'
   assertTrue 'next ensure writes core/stamp' '[ -f data/asc/cache/core/stamp ]'
+}
+
+##
+# make uninit must purge data/asc/active.sh (relocated outside data/asc/cache).
+# Runs the real uninit action in an isolated disposable instance — not a
+# source-text check or a manual rm of active.sh in the live checkout.
+#
+test_asc_uninit_purges_active_sh() {
+  local fixture status
+  mkdir -p data/tmp
+  fixture="$(mktemp -d "$PWD/data/tmp/uninit-active.XXXXXX")" || fail 'mktemp failed'
+
+  mkdir -p "$fixture/data/asc/cache/core"
+  cp -a asc "$fixture/"
+  [[ -f .asc_extensions_ignore ]] && cp .asc_extensions_ignore "$fixture/"
+  printf '%s\n' '#!/usr/bin/env bash' '# fixture primitives cache' \
+    > "$fixture/data/asc/active.sh"
+  printf '%s\n' 'export STACK_VERSION=v1' > "$fixture/data/asc/globals.sh"
+  printf '%s\n' '# fixture pivots' > "$fixture/data/asc/pivots.mk"
+  printf '%s\n' 'FIXTURE=1' > "$fixture/.env"
+  printf '%s\n' 'fixture-stamp' > "$fixture/data/asc/cache/core/stamp"
+
+  assertTrue 'fixture starts with data/asc/active.sh' \
+    "[ -f \"$fixture/data/asc/active.sh\" ]"
+
+  (cd "$fixture" && bash asc/instance/uninit.sh) >"$fixture/uninit.out" 2>&1
+  status=$?
+  assertEquals "isolated uninit succeeds: $(cat "$fixture/uninit.out")" 0 "$status"
+  assertFalse 'isolated uninit removes data/asc/active.sh' \
+    "[ -e \"$fixture/data/asc/active.sh\" ]"
+  assertFalse 'isolated uninit removes data/asc/globals.sh' \
+    "[ -e \"$fixture/data/asc/globals.sh\" ]"
+  assertFalse 'isolated uninit removes data/asc/pivots.mk' \
+    "[ -e \"$fixture/data/asc/pivots.mk\" ]"
+  assertFalse 'isolated uninit removes .env' "[ -e \"$fixture/.env\" ]"
+  assertFalse 'isolated uninit clears data/asc/cache' \
+    "[ -e \"$fixture/data/asc/cache\" ]"
+
+  # Live checkout must still be warm for later cases in this file.
+  assertTrue 'live data/asc/active.sh untouched' '[ -f data/asc/active.sh ]'
+  assertTrue 'live data/asc/globals.sh untouched' '[ -f data/asc/globals.sh ]'
+
+  rm -rf "$fixture"
 }
 
 ##

@@ -84,417 +84,8 @@ f_test_compare_expected_lookup_paths() {
   fi
 }
 
-##
-# True when result archiving is enabled.
-#
-f_test_results_enabled() {
-  [[ "${ASC_TEST_RESULTS:-1}" != '0' ]]
-}
-
-##
-# Begin archiving context for a batch run.
-#
-# @param $1 batch directory
-# @param $2 [optional] partial : 1 = merge tree / append full-output (default 0)
-#
-f_test_results_batch_begin() {
-  local p_dir="$1"
-  local partial="${2:-0}"
-
-  if ! f_test_results_enabled; then
-    test_results_active=0
-    return 0
-  fi
-
-  p_dir="${p_dir#./}"
-  p_dir="${p_dir%/}"
-  test_results_slug="${p_dir##*/}-$(printf '%s' "$p_dir" | sha256sum | cut -d' ' -f1)"
-  test_results_active=1
-  test_results_partial="$partial"
-  test_results_tree_new_arr=()
-
-  mkdir -p "data/test/result/${test_results_slug}" || return $?
-  mkdir -p "data/test/report" || return $?
-
-  test_results_full_output_path="data/test/result/${test_results_slug}/output.txt"
-
-  if [[ "$partial" -eq 1 ]]; then
-    {
-      echo
-      echo "# --- partial run $(date -Iseconds) ---"
-    } >> "$test_results_full_output_path" || return $?
-  else
-    : > "$test_results_full_output_path" || return $?
-  fi
-
-  if [[ "$partial" -eq 1 ]]; then
-    local summary_yml
-
-    summary_yml="data/test/result/${test_results_slug}/summary.yml"
-
-    if [[ -f "$summary_yml" ]] && grep -qx 'evidence: case-v1' "$summary_yml"; then
-      f_test_results_tree_load "$summary_yml"
-    else
-      test_results_tree_loaded_arr=()
-    fi
-  else
-    test_results_tree_loaded_arr=()
-  fi
-
-  return 0
-}
-
-##
-# Load machine-readable tree lines from an existing summary file.
-#
-# @param $1 summary file path
-#
-f_test_results_tree_load() {
-  local file="$1"
-  local line key status current_suite case_name
-
-  test_results_tree_loaded_arr=()
-  current_suite=''
-
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    [[ "$line" =~ ^# ]] && continue
-    [[ -z "$line" ]] && continue
-    [[ "$line" =~ ^(batch|updated|exit|evidence): ]] && continue
-    [[ "$line" =~ ^cases:[[:space:]]*$ ]] && continue
-
-    if [[ "$line" =~ ^([a-zA-Z0-9_.-]+):[[:space:]]*$ ]]; then
-      current_suite="${BASH_REMATCH[1]}"
-      continue
-    fi
-
-    if [[ "$line" =~ ^[[:space:]]+([^:]+):[[:space:]]*(PASS|FAIL|SKIP|UNKNOWN)[[:space:]]*$ ]]; then
-      case_name="$(echo "${BASH_REMATCH[1]}" | xargs)"
-      status="${BASH_REMATCH[2]}"
-      if [[ "$case_name" == *.* ]]; then
-        key="$case_name"
-      elif [[ -n "$current_suite" ]]; then
-        key="${current_suite}/${case_name}"
-      else
-        key="$case_name"
-      fi
-      test_results_tree_loaded_arr+=("${key} ${status}")
-      continue
-    fi
-
-    key="${line%% *}"
-    status="${line#* }"
-    test_results_tree_loaded_arr+=("${key} ${status}")
-  done <"$file"
-}
-
-##
-# Record or replace one case line in the in-memory tree.
-#
-# @param $1 suite stem
-# @param $2 case name (test_*)
-# @param $3 status PASS|FAIL|SKIP
-#
-f_test_results_tree_put() {
-  local suite="$1"
-  local case_name="$2"
-  local status="$3"
-  local key="${suite}/${case_name}"
-  local line="${key} ${status}"
-  local i existing_key
-
-  for i in "${!test_results_tree_new_arr[@]}"; do
-    existing_key="${test_results_tree_new_arr[i]%% *}"
-
-    if [[ "$existing_key" == "$key" ]]; then
-      test_results_tree_new_arr[i]="$line"
-      return 0
-    fi
-  done
-
-  test_results_tree_new_arr+=("$line")
-}
-
-##
-# Remove CSI color sequences from one shunit2 output line.
-#
-# @param $1 String : raw line.
-#
-f_test_results_plain_line() {
-  local line="$1"
-
-  printf '%s' "$line" | sed -E $'s/\033\\[[0-9;]*[[:alpha:]]//g'
-}
-
-##
-# Parse opt-in shunit2 case boundary evidence and archive each case.
-# Missing or incomplete markers leave the case status UNKNOWN.
-#
-# @param 1 String : suite stem.
-# @param 2 String : captured stdout file.
-#
-f_test_results_parse_shunit_suite() {
-  local suite="$1"
-  local capture="$2"
-  local case_name='' block='' line plain status='UNKNOWN'
-  local case_success skipped assertions marker_pid='' marked=0
-
-  if ! f_test_results_enabled || [[ "${test_results_active:-0}" -ne 1 ]]; then
-    return 0
-  fi
-
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    plain="$(f_test_results_plain_line "$line")"
-
-    if [[ "$plain" =~ ^__ASC_CASE_BEGIN__\ ([0-9]+)\ (test_[a-zA-Z0-9_]+)$ ]]; then
-      if [[ "$marked" -eq 1 && "${BASH_REMATCH[1]}" != "$marker_pid" ]]; then
-        block+="$line"$'\n'
-        continue
-      fi
-
-      if [[ -n "$case_name" ]]; then
-        f_test_results_flush_case "$suite" "$case_name" "$block" 'UNKNOWN' || return $?
-      fi
-
-      marker_pid="${BASH_REMATCH[1]}"
-      case_name="${BASH_REMATCH[2]}"
-      block="$line"$'\n'
-      marked=1
-    elif [[ "$marked" -eq 0 && "$plain" =~ ^test_[a-zA-Z0-9_]+$ ]]; then
-      if [[ -n "$case_name" ]]; then
-        f_test_results_flush_case "$suite" "$case_name" "$block" 'UNKNOWN' || return $?
-      fi
-
-      case_name="$plain"
-      block="$line"$'\n'
-    elif [[ -n "$case_name" ]]; then
-      block+="$line"$'\n'
-
-      if [[ "$marked" -eq 1 && "$plain" =~ ^__ASC_CASE_END__\ ([0-9]+)\ (test_[a-zA-Z0-9_]+)\ ([01])\ ([0-9]+)\ ([0-9]+)$ ]] && [[ "${BASH_REMATCH[1]}" == "$marker_pid" && "${BASH_REMATCH[2]}" == "$case_name" ]]; then
-        case_success="${BASH_REMATCH[3]}"
-        skipped="${BASH_REMATCH[4]}"
-        assertions="${BASH_REMATCH[5]}"
-        status='UNKNOWN'
-
-        if [[ "$case_success" -ne 0 ]]; then
-          status='FAIL'
-        elif [[ "$skipped" -eq 0 ]]; then
-          status='PASS'
-        elif [[ "$skipped" -eq "$assertions" ]]; then
-          status='SKIP'
-        fi
-
-        f_test_results_flush_case "$suite" "$case_name" "$block" "$status" || return $?
-        case_name=''
-        block=''
-        marked=0
-      fi
-    fi
-  done < "$capture"
-
-  if [[ -n "$case_name" ]]; then
-    f_test_results_flush_case "$suite" "$case_name" "$block" 'UNKNOWN' || return $?
-  fi
-}
-
-##
-# Write one case output file and update tree.
-#
-f_test_results_flush_case() {
-  local suite="$1"
-  local case_name="$2"
-  local block="$3"
-  local status="${4:-PASS}"
-  local out_file
-
-  mkdir -p "data/test/result/${test_results_slug}" || return $?
-
-  out_file="data/test/result/${test_results_slug}/${suite}.${case_name}.txt"
-
-  printf '%s' "$block" > "$out_file" || return $?
-
-  f_test_results_tree_put "$suite" "$case_name" "$status"
-}
-
-##
-# Merge loaded + new tree entries and write human + machine summary.
-#
-# @param $1 batch exit code
-#
-f_test_results_batch_end() {
-  local batch_exit="${1:-0}"
-  local summary tree_file temp_file merged line key seen current_suite suite case_name status
-  local -a all_lines_arr=()
-
-  if ! f_test_results_enabled || [[ "${test_results_active:-0}" -ne 1 ]]; then
-    return 0
-  fi
-
-  tree_file="data/test/result/${test_results_slug}/summary.yml"
-
-  for line in "${test_results_tree_loaded_arr[@]}"; do
-    key="${line%% *}"
-    seen="$seen $key "
-    all_lines_arr+=("$line")
-  done
-
-  for line in "${test_results_tree_new_arr[@]}"; do
-    key="${line%% *}"
-    if [[ "$seen" == *" $key "* ]]; then
-      local i existing_key
-      for i in "${!all_lines_arr[@]}"; do
-        existing_key="${all_lines_arr[i]%% *}"
-        if [[ "$existing_key" == "$key" ]]; then
-          all_lines_arr[i]="$line"
-        fi
-      done
-    else
-      all_lines_arr+=("$line")
-      seen="$seen$key "
-    fi
-  done
-
-  temp_file="$(mktemp "data/test/result/${test_results_slug}/.summary.XXXXXXXX")" || return 1
-
-  {
-    echo "evidence: case-v1"
-    echo "batch: ${test_results_slug}"
-    echo "updated: $(date -Iseconds)"
-    echo "exit: ${batch_exit}"
-    current_suite=''
-    while IFS= read -r line; do
-      [[ -z "$line" ]] && continue
-      key="${line%% *}"
-      status="${line#* }"
-      suite="${key%%/*}"
-      case_name="${key#*/}"
-      if [[ "$suite" != "$current_suite" ]]; then
-        echo "${suite}:"
-        current_suite="$suite"
-      fi
-      echo "  ${case_name}: ${status}"
-    done < <(printf '%s\n' "${all_lines_arr[@]}" | sort)
-  } > "$temp_file" || {
-    rm -f "$temp_file"
-    return 1
-  }
-
-  if ! mv -fT "$temp_file" "$tree_file"; then
-    rm -f "$temp_file"
-    return 1
-  fi
-
-  rm -f "data/test/frozen/${test_results_slug}.txt" || return 1
-
-  test_results_active=0
-  return 0
-}
-
-##
-# Read archived CLI case status for finish: mode.
-#
-# Echoes PASS, FAIL, SKIP, or MISSING.
-#
-# @param $1 batch slug
-# @param $2 suite stem
-# @param $3 case name (test_*)
-#
-f_test_results_case_status() {
-  local slug="$1"
-  local suite="$2"
-  local case_name="$3"
-  local key="${suite}.${case_name}"
-  local tree_file line entry_key status current_suite case_stem in_suite=0
-
-  tree_file="data/test/result/${slug}/summary.yml"
-
-  if [[ ! -f "$tree_file" ]]; then
-    tree_file="data/test/frozen/${slug}.txt"
-  fi
-
-  if [[ ! -f "$tree_file" ]]; then
-    echo 'MISSING'
-    return 0
-  fi
-
-  if ! grep -qx 'evidence: case-v1' "$tree_file"; then
-    echo 'UNKNOWN'
-    return 0
-  fi
-
-  current_suite=''
-
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    [[ "$line" =~ ^# ]] && continue
-    [[ -z "$line" ]] && continue
-    [[ "$line" =~ ^(batch|updated|exit|evidence): ]] && continue
-    [[ "$line" =~ ^cases:[[:space:]]*$ ]] && continue
-
-    if [[ "$line" =~ ^([a-zA-Z0-9_.-]+):[[:space:]]*$ ]]; then
-      current_suite="${BASH_REMATCH[1]}"
-      in_suite=0
-      [[ "$current_suite" == "$suite" ]] && in_suite=1
-      continue
-    fi
-
-    if [[ "$line" =~ ^[[:space:]]+([^:]+):[[:space:]]*(PASS|FAIL|SKIP|UNKNOWN)[[:space:]]*$ ]]; then
-      entry_key="$(echo "${BASH_REMATCH[1]}" | xargs)"
-      status="${BASH_REMATCH[2]}"
-
-      if [[ "$entry_key" == *.* ]]; then
-        if [[ "$entry_key" == "$key" ]]; then
-          echo "$status"
-          return 0
-        fi
-        continue
-      fi
-
-      if [[ "$in_suite" -eq 1 && "$entry_key" == "$case_name" ]]; then
-        echo "$status"
-        return 0
-      fi
-
-      continue
-    fi
-
-    entry_key="${line%% *}"
-
-    if [[ "$entry_key" == "$key" ]]; then
-      status="${line#* }"
-      echo "${status:-MISSING}"
-      return 0
-    fi
-  done <"$tree_file"
-
-  echo 'MISSING'
-}
-
-##
-# Write browser artifact tree summary under data/test/result/${kind}/.
-#
-# @param $1 kind browser|lighthouse
-# @param $2 instance id
-#
-f_test_results_write_browser_tree() {
-  local kind="$1"
-  local p_env="$2"
-  local dest summary
-
-  summary="data/test/result/${kind}/${p_env}.txt"
-
-  mkdir -p "data/test/result/${kind}"
-
-  {
-    echo "# kind: ${kind}"
-    echo "# env: ${p_env}"
-    echo "# updated: $(date -Iseconds)"
-    echo
-
-    if [[ -d "data/test/result/${kind}" ]]; then
-      find "data/test/result/${kind}" -type f | sort | sed "s|^data/test/result/${kind}/||"
-    fi
-
-  } > "$summary"
-}
+# shellcheck disable=SC1091
+. asc/test/test_results.opt-inc.sh
 
 ##
 # Resolve sibling batch directory from a batch action script path.
@@ -684,34 +275,87 @@ f_test_file_exec() {
   echo "# Executing ${test_file} ..."
 
   if f_test_results_enabled && [[ "${test_results_active:-0}" -eq 1 ]]; then
-    local tmp suite_stem
+    local tmp event_file suite_stem adapter
     local -a capture_status
     tmp="$(mktemp)" || return $?
+    event_file="$(mktemp)" || {
+      rm -f "$tmp"
+      return 1
+    }
     suite_stem="${test_name%.test.sh}"
+    adapter="${PROJECT_DOCROOT:-$PWD}/asc/test/shunit2_result_adapter.inc.sh"
 
-    if [[ "${test_results_partial:-0}" -eq 1 ]]; then
-      local line
-      local -a retained_arr=()
+    f_test_results_suite_invalidate "$suite_stem" || {
+      rm -f "$tmp" "$event_file"
+      return 1
+    }
 
-      for line in "${test_results_tree_loaded_arr[@]}"; do
-        [[ "$line" == "$suite_stem/"* ]] || retained_arr+=("$line")
-      done
-
-      test_results_tree_loaded_arr=("${retained_arr[@]}")
+    if [[ ! -f "$adapter" ]]; then
+      echo "Error in f_test_file_exec(): result adapter missing: ${adapter}" >&2
+      test_results_capture_failed=1
+      f_test_results_suite_publish "$suite_stem" 1 || true
+      rm -f "$tmp" "$event_file"
+      return 1
     fi
 
-    ASC_TEST_CASE_EVIDENCE=1 "$test_file" 2>&1 | tee "$tmp" | tee -a "${test_results_full_output_path}"
+    ASC_TEST_RESULT_CAPTURE=1 \
+      ASC_TEST_EVENT_FILE="$event_file" \
+      ASC_TEST_ADAPTER="$adapter" \
+      ASC_TEST_CASE_EVIDENCE=0 \
+      ASC_TEST_CAPTURE_PID= \
+      "$test_file" 2>&1 | tee "$tmp" | tee -a "${test_results_full_output_path}"
     capture_status=("${PIPESTATUS[@]}")
     exit_code=${capture_status[0]}
 
     if [[ ${capture_status[1]} -ne 0 || ${capture_status[2]} -ne 0 ]]; then
-      rm -f "$tmp"
+      rm -f "$tmp" "$event_file"
       echo "Error in f_test_file_exec(): failed to capture output for '$test_file'." >&2
+      test_results_capture_failed=1
+      f_test_results_suite_publish "$suite_stem" 1 || true
       return 1
     fi
 
-    f_test_results_parse_shunit_suite "$suite_stem" "$tmp" || { rm -f "$tmp"; return 1; }
-    rm -f "$tmp"
+    if [[ ! -s "$event_file" ]]; then
+      # Fall back to legacy stdout markers when the adapter produced nothing.
+      f_test_results_parse_shunit_suite "$suite_stem" "$tmp" || {
+        test_results_capture_failed=1
+        rm -f "$tmp" "$event_file"
+        return 1
+      }
+    else
+      f_test_results_consume_event_file "$suite_stem" "$event_file" || {
+        test_results_capture_failed=1
+        f_test_results_suite_publish "$suite_stem" 1 || true
+        rm -f "$tmp" "$event_file"
+        # Capture failure is fatal even when the test process exited zero.
+        [[ "$exit_code" -ne 0 ]] || exit_code=1
+        echo >&2
+        echo "The test case '$test_name' did not pass" >&2
+        echo "-> aborting (evidence capture failed)." >&2
+        echo >&2
+        echo "# Executing ${test_file} : done."
+        echo
+        return "$exit_code"
+      }
+      f_test_results_suite_publish "$suite_stem" || {
+        test_results_capture_failed=1
+        rm -f "$tmp" "$event_file"
+        [[ "$exit_code" -ne 0 ]] || exit_code=1
+        echo >&2
+        echo "The test case '$test_name' did not pass" >&2
+        echo "-> aborting (suite publication failed)." >&2
+        echo >&2
+        echo "# Executing ${test_file} : done."
+        echo
+        return "$exit_code"
+      }
+    fi
+
+    rm -f "$tmp" "$event_file"
+
+    if [[ "${test_results_capture_failed:-0}" -eq 1 && "$exit_code" -eq 0 ]]; then
+      exit_code=1
+    fi
   else
     "$test_file"
     exit_code=$?
@@ -746,6 +390,7 @@ f_test_case_cache_load() {
   test_case_registry_modes_arr=()
   test_case_registry_batch_dirs_arr=()
   test_case_registry_batch_scripts_arr=()
+  test_case_registry_scopes_arr=()
 
   if [[ ! -f "$ASC_TEST_CASE_CACHE" ]]; then
     return 1
@@ -780,6 +425,52 @@ f_test_case_registry_index() {
 }
 
 ##
+# Resolve ASC_TEST_SCOPE from the calling entry-point script when unset.
+#
+# Walks BASH_SOURCE against discovered entry points (sp_pairs_arr). Public test
+# actions should still set ASC_TEST_SCOPE explicitly; this keeps pre-cutover
+# entry points that call f_test_batch_exec directly from failing closed at
+# archive init.
+#
+# @return 0 when scope is set; 1 when it cannot be resolved
+#
+f_test_scope_ensure_from_caller() {
+  local frame script normalized j
+
+  if [[ -n "${ASC_TEST_SCOPE:-}" ]]; then
+    return 0
+  fi
+
+  local pivots_arr=() real_scripts_arr=() sp_pairs_arr=()
+
+  f_make_list_entry_points
+
+  for frame in "${BASH_SOURCE[@]}"; do
+    [[ -n "$frame" ]] || continue
+    script="${frame#./}"
+    for j in "${!real_scripts_arr[@]}"; do
+      normalized="${real_scripts_arr[j]#./}"
+      if [[ "$script" == "$normalized" || "$script" == */"$normalized" || "$normalized" == "$script" ]]; then
+        ASC_TEST_SCOPE="${sp_pairs_arr[j]}"
+        export ASC_TEST_SCOPE
+        return 0
+      fi
+      # Absolute vs project-relative match.
+      if [[ "$script" == *"/${normalized}" && -n "$normalized" ]]; then
+        ASC_TEST_SCOPE="${sp_pairs_arr[j]}"
+        export ASC_TEST_SCOPE
+        return 0
+      fi
+    done
+  done
+
+  echo "Error in f_test_scope_ensure_from_caller(): ASC_TEST_SCOPE is unset and no calling entry point was found." >&2
+  echo "-> Public test actions must export ASC_TEST_SCOPE (subject/action path), or call f_test_batch_exec from a discovered entry-point script." >&2
+
+  return 1
+}
+
+##
 # Run a single discovered test case for a batch.
 #
 # @param $1 batch make task
@@ -792,6 +483,9 @@ f_test_run_case() {
   local p_env="${3:-local}"
   local i='' mode='' batch_dir='' batch_script='' runner='' test_file=''
   local exit_code=0
+  local registry_scope=''
+  local pivots_arr=() real_scripts_arr=() sp_pairs_arr=()
+  local j='' discovered_scope=''
 
   f_test_case_cache_load || true
 
@@ -801,22 +495,28 @@ f_test_run_case() {
       mode="${test_case_registry_modes_arr[i]}"
       batch_dir="${test_case_registry_batch_dirs_arr[i]}"
       batch_script="${test_case_registry_batch_scripts_arr[i]}"
+      registry_scope="${test_case_registry_scopes_arr[i]:-}"
       break
     fi
   done
 
-  if [[ -z "$mode" ]]; then
-    local pivots_arr=() real_scripts_arr=()
-    local j=''
+  if [[ -n "$registry_scope" ]]; then
+    ASC_TEST_SCOPE="$registry_scope"
+    export ASC_TEST_SCOPE
+  fi
 
+  if [[ -z "$mode" || -z "${ASC_TEST_SCOPE:-}" ]]; then
     f_make_list_entry_points
     for j in "${!pivots_arr[@]}"; do
       if [[ "${pivots_arr[j]}" == "$batch_task" ]]; then
-        batch_script="${real_scripts_arr[j]}"
+        [[ -z "$batch_script" ]] && batch_script="${real_scripts_arr[j]}"
+        discovered_scope="${sp_pairs_arr[j]:-}"
         break
       fi
     done
+  fi
 
+  if [[ -z "$mode" ]]; then
     if [[ -z "$batch_script" ]]; then
       echo >&2
       echo "Error in f_test_run_case() - unknown batch task '$batch_task'." >&2
@@ -837,36 +537,75 @@ f_test_run_case() {
     fi
   fi
 
-  f_test_case_runner_path "$batch_dir" 'runner'
+  local archive_dir="$batch_dir"
 
   if f_test_results_enabled; then
-    f_test_results_batch_begin "$batch_dir" 1 || return $?
+    if [[ -z "${ASC_TEST_SCOPE:-}" && -n "$discovered_scope" ]]; then
+      ASC_TEST_SCOPE="$discovered_scope"
+      export ASC_TEST_SCOPE
+    fi
+
+    if [[ -z "${ASC_TEST_SCOPE:-}" ]]; then
+      f_test_scope_ensure_from_caller || return $?
+    fi
+  fi
+
+  # Instance extension may validate/resolve SUT and propagate suite env.
+  # Fail closed for unresolved remote cases before archive initialization.
+  # Callers without u_test_case_resolve_sut may still establish identity by
+  # exporting ASC_TEST_SUT to the non-local $p_env before this runs.
+  if [[ "$(type -t u_test_case_resolve_sut)" == function ]]; then
+    u_test_case_resolve_sut "$batch_task" "$p_env" || return $?
+  elif f_test_results_enabled; then
+    if [[ "$p_env" != 'local' ]]; then
+      if ! [[ -v ASC_TEST_SUT ]] || [[ -z "$ASC_TEST_SUT" ]]; then
+        echo >&2
+        echo "Error in f_test_run_case() - remote env '${p_env}' requires ASC_TEST_SUT or u_test_case_resolve_sut before archive init." >&2
+        echo >&2
+        return 1
+      fi
+    elif ! [[ -v ASC_TEST_SUT ]]; then
+      ASC_TEST_SUT='local'
+      export ASC_TEST_SUT
+    fi
+  fi
+
+  # Remote filter must not archive under a mismatched/local SUT.
+  if f_test_results_enabled && [[ "$p_env" != 'local' ]]; then
+    if ! [[ -v ASC_TEST_SUT ]] || [[ -z "$ASC_TEST_SUT" ]] || [[ "$ASC_TEST_SUT" != "$p_env" ]]; then
+      echo >&2
+      echo "Error in f_test_run_case() - ASC_TEST_SUT='${ASC_TEST_SUT-}' mismatches remote env '${p_env}'." >&2
+      echo >&2
+      return 1
+    fi
+  fi
+
+  f_test_case_runner_path "$batch_dir" 'runner'
+
+  # A custom runner executes in a separate shell and owns its archive. Opening
+  # the same batch here would hold its lock while that shell tries to acquire it.
+  if [[ ( "$mode" == 'manifest' || "$mode" == 'env_subdir' ) && -f "$runner" ]]; then
+    bash "$runner" "$p_env" "$case_stem"
+    return $?
+  fi
+
+  # env_subdir canonical archive dir includes $p_env (batch ≡ individual).
+  if [[ "$mode" == 'env_subdir' ]]; then
+    archive_dir="${batch_dir}/${p_env}"
+  fi
+
+  if f_test_results_enabled; then
+    f_test_results_batch_begin "$archive_dir" 1 || return $?
   fi
 
   case "$mode" in
     manifest)
-      if [[ -x "$runner" || -f "$runner" ]]; then
-        bash "$runner" "$p_env" "$case_stem"
-        exit_code=$?
-        if f_test_results_enabled && [[ "${test_results_active:-0}" -eq 1 ]]; then
-          f_test_results_batch_end "$exit_code" || return $?
-        fi
-        return "$exit_code"
-      fi
       echo >&2
       echo "Error in f_test_run_case() - manifest batch requires case runner: ${runner}" >&2
       echo >&2
       return 1
       ;;
     env_subdir)
-      if [[ -f "$runner" ]]; then
-        bash "$runner" "$p_env" "$case_stem"
-        exit_code=$?
-        if f_test_results_enabled && [[ "${test_results_active:-0}" -eq 1 ]]; then
-          f_test_results_batch_end "$exit_code" || return $?
-        fi
-        return "$exit_code"
-      fi
       test_file="${batch_dir}/${p_env}/${case_stem}.test.sh"
       f_test_file_exec "$test_file"
       exit_code=$?
@@ -952,9 +691,27 @@ f_test_batch_exec() {
     exit 1
   fi
 
+  if f_test_results_enabled; then
+    f_test_scope_ensure_from_caller || return $?
+    # Unset defaults to local in batch_begin; explicit empty must fail validation.
+    if ! [[ -v ASC_TEST_SUT ]]; then
+      ASC_TEST_SUT='local'
+      export ASC_TEST_SUT
+    fi
+  fi
+
   f_test_results_batch_begin "$p_dir" 0 || return $?
 
   f_fs_file_list "$p_dir" '*.test.sh'
+
+  # Full batches clear live suite state. Invalidate every suite that will run
+  # before the first execution so an interrupted / fail-fast stop cannot revive
+  # frozen PASS for suites that never started.
+  if f_test_results_enabled && [[ "${test_results_active:-0}" -eq 1 ]]; then
+    for test_script in "${file_list_arr[@]}"; do
+      f_test_results_suite_invalidate "${test_script%.test.sh}" || return $?
+    done
+  fi
 
   for test_script in "${file_list_arr[@]}"; do
     f_test_file_exec "$p_dir/$test_script" || batch_exit=$?
@@ -963,6 +720,10 @@ f_test_batch_exec() {
       break
     fi
   done
+
+  if [[ "${test_results_capture_failed:-0}" -eq 1 && "$batch_exit" -eq 0 ]]; then
+    batch_exit=1
+  fi
 
   f_test_results_batch_end "$batch_exit" || return $?
 
